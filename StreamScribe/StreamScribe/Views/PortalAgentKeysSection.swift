@@ -71,7 +71,7 @@ struct PortalAgentKeysSection: View {
         } header: {
             Text("Agent API")
         } footer: {
-            Text("Lets AI agents and scripts request transcripts of links, wait for them to finish, read them and create share links. Agents send a key as \"Authorization: Bearer <key>\" (or \"X-API-Key\") to https://<portal address>/api/agent/v1 (REST) or /api/agent/mcp (MCP). Each key only sees the transcripts it requested; those jobs also appear in the portal under \"agent: <name>\". Cloudflare needs a Bypass rule for api/agent/* — see PORTAL_SETUP.md. Revoking a key stops it at once and cancels its unfinished transcripts.")
+            Text("Lets AI agents and scripts request transcripts of links, wait for them to finish, read them and create share links. Agents send a key as \"Authorization: Bearer <key>\" (or \"X-API-Key\") to https://<portal address>/api/agent/v1 (REST) or /api/agent/mcp (MCP). Each key only sees the transcripts it requested; admins also see those jobs in the portal, under \"agent: <name>\". Cloudflare needs a Bypass rule for api/agent/* — see PORTAL_SETUP.md. Revoking a key stops it at once and cancels its unfinished transcripts.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

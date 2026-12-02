@@ -1315,6 +1315,24 @@ final class PortalJobQueue: ObservableObject {
         return who.isLocal || adminEmails().contains(who.email)
     }
 
+    /// PRIVATE BY DEFAULT (2026-12-02). A signed-in person sees and can
+    /// open only the transcripts they submitted; admins (Settings → Web
+    /// Portal, and the portal on the Mini itself) see everyone's, for
+    /// troubleshooting. Every route that reads or changes a job goes
+    /// through this, and a job you can't view answers exactly like one
+    /// that doesn't exist. Share links and agent keys don't come through
+    /// here — each has its own route confined to its own job(s). Internal
+    /// person-to-person sharing, when it's built, is one more clause here.
+    private func canView(_ job: PortalJob, _ who: PortalIdentity) -> Bool {
+        guard !who.isShareLink else { return false }
+        return isAdmin(who) || job.submittedBy == who.email
+    }
+
+    private func canView(_ dl: PortalMediaDownload, _ who: PortalIdentity) -> Bool {
+        guard !who.isShareLink else { return false }
+        return isAdmin(who) || dl.submittedBy == who.email
+    }
+
     private func canManage(_ job: PortalJob, _ who: PortalIdentity) -> Bool {
         guard !who.isShareLink else { return false }
         return isAdmin(who) || job.submittedBy == who.email
@@ -1369,7 +1387,7 @@ final class PortalJobQueue: ObservableObject {
         case ("GET", 1) where r[0] == "status":
             return .dto(statusDTO(who))
         case ("GET", 1) where r[0] == "jobs":
-            return .dto(jobs.reversed().map { jobDTO($0, who) })
+            return .dto(jobs.reversed().filter { canView($0, who) }.map { jobDTO($0, who) })
         case ("POST", 1) where r[0] == "jobs":
             return createURLJob(request, who)
         case ("POST", 2) where r[0] == "queue" && r[1] == "pause":
@@ -1384,14 +1402,14 @@ final class PortalJobQueue: ObservableObject {
         case ("POST", 2) where r[0] == "models" && r[1] == "download":
             return startModelDownload(request, who)
         case ("GET", 1) where r[0] == "downloads":
-            return .dto(downloads.reversed().map { downloadDTO($0, who) })
+            return .dto(downloads.reversed().filter { canView($0, who) }.map { downloadDTO($0, who) })
         case ("POST", 1) where r[0] == "downloads":
             return await createDownload(request, who)
         case ("GET", 3) where r[0] == "downloads" && r[2] == "file", ("HEAD", 3) where r[0] == "downloads" && r[2] == "file":
-            guard let id = UUID(uuidString: r[1]), let dl = download(id) else { return .error(404, "Unknown download") }
+            guard let id = UUID(uuidString: r[1]), let dl = download(id), canView(dl, who) else { return .error(404, "Unknown download") }
             return downloadFileResponse(dl, request)
         case ("POST", 3) where r[0] == "downloads":
-            guard let id = UUID(uuidString: r[1]), let dl = download(id) else { return .error(404, "Unknown download") }
+            guard let id = UUID(uuidString: r[1]), let dl = download(id), canView(dl, who) else { return .error(404, "Unknown download") }
             switch r[2] {
             case "cancel": return cancelDownload(dl, who)
             case "delete": return deleteDownload(dl, who)
@@ -1410,7 +1428,8 @@ final class PortalJobQueue: ObservableObject {
         }
 
         // /api/jobs/{id}/…
-        guard r.count >= 2, r[0] == "jobs", let id = UUID(uuidString: r[1]), let job = job(id) else {
+        guard r.count >= 2, r[0] == "jobs", let id = UUID(uuidString: r[1]), let job = job(id),
+              canView(job, who) else {
             return .error(404, "Not found")
         }
         return await handleJob(job, r, method, request, who)
@@ -1475,7 +1494,12 @@ final class PortalJobQueue: ObservableObject {
         let state = engine?.state ?? .idle
         let busyWithMac = state.isActive && primary?.activeJobID == nil && !isDispatching
         let d = UserDefaults.standard
-        let runningIDs = slots.compactMap { ($0.activeJobID ?? $0.dispatchingJobID)?.uuidString }
+        let allRunning = slots.compactMap { $0.activeJobID ?? $0.dispatchingJobID }
+        // Other people's running jobs count toward "busy" but aren't named:
+        // no ids, and no title of a job this person can't open.
+        let runningIDs = allRunning.filter { id in job(id).map { canView($0, who) } ?? false }.map(\.uuidString)
+        let primaryJob = (primary?.activeJobID ?? primary?.dispatchingJobID).flatMap { job($0) }
+        let mayNameTitle = primaryJob.map { canView($0, who) } ?? isAdmin(who)
 
         let languages = TranscriptionEngine.availableLanguages.map {
             PortalOptionDTO(id: $0.code ?? "auto", label: $0.name)
@@ -1486,10 +1510,10 @@ final class PortalJobQueue: ObservableObject {
                 label: state.displayLabel,
                 active: state.isActive,
                 busyWithMacSession: busyWithMac,
-                title: engine?.detectedTitle,
+                title: mayNameTitle ? engine?.detectedTitle : nil,
                 activeJobId: runningIDs.first),
             queue: .init(paused: isPaused, queued: jobs.filter { $0.status == .queued }.count,
-                         running: runningIDs, capacity: capacity),
+                         running: runningIDs, runningCount: allRunning.count, capacity: capacity),
             options: .init(
                 modes: [.init(id: "auto", label: "Auto (detect live vs. recording)"),
                         .init(id: "live", label: "Live"),

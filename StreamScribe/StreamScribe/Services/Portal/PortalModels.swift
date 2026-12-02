@@ -620,8 +620,10 @@ struct PortalStatusDTO: Encodable {
     struct Queue: Encodable {
         let paused: Bool
         let queued: Int
-        /// Jobs on an engine right now (ids), and how many may run at once.
+        /// The viewer's own jobs on an engine right now (ids; admins get
+        /// everyone's), how many are running in total, and the limit.
         let running: [String]
+        let runningCount: Int
         let capacity: Int
     }
     struct Options: Encodable {

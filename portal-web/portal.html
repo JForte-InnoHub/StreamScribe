@@ -644,7 +644,7 @@ function renderHeader() {
     cls = "pill busy";
     text = (st.engine.label || "Working") + (st.engine.title ? " · " + st.engine.title : "");
   }
-  const running = (st.queue.running || []).length;
+  const running = st.queue.runningCount != null ? st.queue.runningCount : (st.queue.running || []).length;
   if (running > 1) {
     cls = "pill busy";
     text = "Transcribing " + running + " jobs";
@@ -1312,10 +1312,14 @@ function renderJobs() {
     tabs[1].className = S.jobFilter === "mine" ? "on" : "";
   }
   const me = S.status ? S.status.me.email : "";
-  const list = S.jobs.filter(function (j) { return S.jobFilter === "all" || j.submittedBy === me; });
+  // Only admins receive other people's transcripts, so only they get the tabs.
+  const filterBox = document.querySelector(".jobs-filter .tabs");
+  const isAdmin = !!(S.status && S.status.me.isAdmin);
+  if (filterBox) filterBox.classList.toggle("hidden", !isAdmin);
+  const list = S.jobs.filter(function (j) { return !isAdmin || S.jobFilter === "all" || j.submittedBy === me; });
   ul.textContent = "";
   if (!list.length) {
-    ul.appendChild(h("li", { class: "empty", text: S.jobFilter === "mine" ? "You haven't submitted anything yet." : "No transcripts yet. Paste a link to get started." }));
+    ul.appendChild(h("li", { class: "empty", text: (isAdmin && S.jobFilter === "mine") ? "You haven't submitted anything yet." : "No transcripts yet. Paste a link to get started." }));
     return;
   }
   for (const j of list) {
@@ -1402,7 +1406,7 @@ function renderMissing() {
   const view = $("view");
   view.textContent = "";
   view.appendChild(h("div", { class: "card" }, h("div", { class: "empty" }, [
-    "This transcript no longer exists. ", h("a", { href: "#/", text: "Back to all transcripts" })
+    "This transcript doesn't exist, or it belongs to someone else. Ask its owner for a share link. ", h("a", { href: "#/", text: "Back to your transcripts" })
   ])));
 }
 
