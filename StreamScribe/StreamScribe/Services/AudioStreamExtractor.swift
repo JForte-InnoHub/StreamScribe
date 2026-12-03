@@ -1147,6 +1147,12 @@ actor AudioStreamExtractor {
         }
     }
 
+    /// A URL whose path ends in .m3u8 (query string ignored).
+    static func looksLikeHLSManifest(_ urlString: String) -> Bool {
+        let path = URL(string: urlString)?.path ?? urlString.split(separator: "?").first.map(String.init) ?? urlString
+        return path.lowercased().hasSuffix(".m3u8")
+    }
+
     private func spawnFFmpeg(
         ffmpegPath: String,
         inputURL: String,
@@ -1210,6 +1216,16 @@ actor AudioStreamExtractor {
         // we know the page origin from the CDN host itself.
         if isNetworkInput, !useStdin {
             args.append(contentsOf: Self.refererHardenedInputArguments(for: inputURL))
+        }
+        // FROM-START FOR LIVE HLS (2026-12-03, sec.gov webcast joined at the
+        // live edge with "start from the beginning" on). ffmpeg opens a live
+        // playlist three segments from its end; index 0 starts at the oldest
+        // segment the playlist still lists — the whole event on DVR/EVENT
+        // playlists, the sliding window on others. A finished (VOD) playlist
+        // ignores it. HLS inputs only: any other demuxer rejects the option.
+        if isNetworkInput, !useStdin, sessionLiveFromStart, Self.looksLikeHLSManifest(inputURL) {
+            args.append(contentsOf: ["-live_start_index", "0"])
+            print("[Extractor] Live HLS: starting from the oldest segment the playlist still offers.")
         }
         args.append(contentsOf: [
             "-i", useStdin ? "-" : inputURL,
@@ -2448,6 +2464,15 @@ actor AudioStreamExtractor {
         // have their own tuning. No effect on non-HLS formats.
         if !isStaticSession && source != .youtube {
             args.append(contentsOf: ["--downloader", "m3u8:ffmpeg"])
+            // `--live-from-start` below is honoured by yt-dlp for YouTube
+            // only. For everything else the equivalent is ffmpeg's own
+            // start index (see `spawnFFmpeg`): begin at the oldest segment
+            // the playlist still lists instead of three from the edge.
+            // Verified on a live playlist: 84 s delivered in 30 s with it,
+            // 42 s without.
+            if useLiveFromStart {
+                args.append(contentsOf: ["--downloader-args", "ffmpeg_i:-live_start_index 0"])
+            }
         }
 
         // `--http-chunk-size 10M` USED TO BE UNCONDITIONAL HERE, and it is
